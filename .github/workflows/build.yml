@@ -1,0 +1,101 @@
+
+name: TQT MOD Gold Framework
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build iOS ARM64 Framework
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Check Xcode SDK
+        run: |
+          set -e
+          xcode-select -p
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build Framework
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          OUT="$PWD/build/TQTMod.framework"
+
+          mkdir -p "$OUT/Headers" "$OUT/Modules"
+
+          xcrun clang++ \
+            -x objective-c++ \
+            -std=c++17 \
+            -fobjc-arc \
+            -fmodules \
+            -arch arm64 \
+            -dynamiclib \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=15.0 \
+            -install_name @rpath/TQTMod.framework/TQTMod \
+            -I Sources/TQTMod \
+            Sources/TQTMod/TQTBootstrap.mm \
+            Sources/TQTMod/TQTMenuViewController.mm \
+            -framework Foundation \
+            -framework UIKit \
+            -framework QuartzCore \
+            -framework CoreGraphics \
+            -o "$OUT/TQTMod"
+
+          cp Sources/TQTMod.framework/Headers/TQTMod.h \
+            "$OUT/Headers/TQTMod.h"
+
+          cat > "$OUT/Modules/module.modulemap" <<'EOF'
+          framework module TQTMod {
+            umbrella header "TQTMod.h"
+            export *
+            module * { export * }
+          }
+          EOF
+
+          cat > "$OUT/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>TQTMod</string>
+            <key>CFBundleIdentifier</key>
+            <string>vn.tqt.mod.framework</string>
+            <key>CFBundleName</key>
+            <string>TQTMod</string>
+            <key>CFBundlePackageType</key>
+            <string>FMWK</string>
+            <key>CFBundleSupportedPlatforms</key>
+            <array>
+              <string>iPhoneOS</string>
+            </array>
+            <key>MinimumOSVersion</key>
+            <string>15.0</string>
+          </dict>
+          </plist>
+          EOF
+
+          file "$OUT/TQTMod"
+          xcrun lipo -info "$OUT/TQTMod"
+          xcrun otool -L "$OUT/TQTMod"
+
+      - name: Upload Framework
+        uses: actions/upload-artifact@v4
+        with:
+          name: TQTMod-iOS-ARM64-Framework
+          path: build/TQTMod.framework
+          if-no-files-found: error
+          retention-days: 30
